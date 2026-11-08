@@ -7,8 +7,9 @@ and semble and graphify also as tools handed to two coding agents. No affiliatio
 tool; default settings; pinned versions.
 
 **Short answer:** as a single search, yes: semble finds almost twice as many of the needed
-files as grep. Inside a coding agent, barely: with semble or graphify, two different agents
-found at most 4 points more of the needed files than with their own grep and file reading.
+files as grep. Inside a coding agent, barely, and it costs more: with semble or graphify, two
+different agents found at most 4 points more of the needed files than with their own grep and
+file reading, and used 16 to 35% more tokens.
 
 <img src="docs/figures/at-a-glance.svg" width="100%" alt="Results at a glance: semble puts 62% of the needed files in its top 10 (grep 33%); BM25 shows 22% of the needed lines within 8,000 tokens (semble 11%); on 50 hard tasks, adding semble or graphify changed the files an agent found by at most 4 points: Claude Code with Haiku found 46% alone, 50% with semble and 44% with graphify; Antigravity with Gemini 3.8 Flash 53%, 52% and 54%">
 
@@ -22,12 +23,17 @@ found at most 4 points more of the needed files than with their own grep and fil
    leads but finds only 29% of the files.
 4. **Agents gain little from the tools.** On those 50 hard tasks, Claude Code with Haiku found
    46% of the needed files on its own, 50% with semble (+4 points, weak evidence) and 44% with
-   graphify, and each tool made a session 22 to 33% more expensive. Gemini 3.8 Flash in
-   Google's Antigravity CLI found 53% on its own and about the same with either tool (52%,
-   54%). Both agents alone beat every tool's single search.
+   graphify. Gemini 3.8 Flash in Google's Antigravity CLI found 53% on its own and about the
+   same with either tool (52%, 54%). Both agents alone beat every tool's single search.
+5. **The tools add tokens instead of saving them.** Both agents used 16 to 35% more tokens
+   with either tool. The indexes were built before each session without a language model, so
+   this is the cost of using the tool, not of building it: the agents ran the tool one to four
+   times per session and still did most of their own grep and file reading, so its results
+   came on top.
 
 **What it means:** a better search tool matters when one search is all you get, as in a RAG
-pipeline. An agent that can grep and read files gets most of the way on its own.
+pipeline. An agent that can grep and read files gets most of the way on its own, and a tool it
+does not rely on only adds cost.
 
 ## Results
 
@@ -73,10 +79,14 @@ locations the agent lists. Only Haiku's +4 points with semble comes close to a r
 sessions and graphify in all 50 (Haiku ran each in all 50). Gemini alone found 7 points more of
 the needed files than Haiku alone (95% CI +1.6 to +12.5).
 
-**Cost (Haiku):** $0.0041 per session alone, $0.0054 with semble (+33%) and $0.0050 with
-graphify (+22%); 17, 24 and 21 s per session, with each index built beforehand (semble 7 s,
-graphify 36 s on average). Cost and time are not compared across agents, since they count
-tokens differently.
+**Tokens and cost:** against the same agent alone, Haiku used 23% more tokens with semble
+and 16% more with graphify; Gemini 22% and 35% more (all 95% CIs above zero). Sessions also
+took longer (Haiku 4 to 8 s, Gemini 34 to 50 s). Haiku's list-price cost per session went from
+$0.0041 to $0.0054 with semble (+33%) and $0.0050 with graphify (+22%). Each index was built
+before the session (semble 7 s, graphify 36 s on average) and is not in these numbers. The
+agents ran the tool on top of their own search, not instead of it
+([call counts](docs/METHOD.md#why-the-tools-add-tokens)). Absolute tokens, cost and time are
+not compared across agents, since they count tokens differently.
 
 **Easier tasks:** on 40 easier tasks, Haiku alone found 83% and neither tool changed that
 significantly. Gemini has not run them yet: the subscription's weekly quota ran out.

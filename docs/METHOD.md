@@ -283,6 +283,27 @@ for semble on these tasks. Two graphify sessions resumed after the limit and the
 only the resumed part (without them graphify takes 4.9 times as long). The planned Sonnet
 subset was not run.
 
+#### Why the tools add tokens
+
+| Agent and arm | Tool calls per session | Other calls per session (grep, file reading) | Tokens against the agent alone |
+|---|---|---|---|
+| Haiku alone | 0 | 3.8 | |
+| Haiku + semble | 1.7 | 2.9 | +23% |
+| Haiku + graphify | 1.2 | 3.4 | +16% |
+| Gemini alone | 0 | 44.7 | |
+| Gemini + semble | 3.7 | 43.5 | +22% |
+| Gemini + graphify | 4.3 | 46.9 | +35% |
+
+Hard split, 50 tasks per row. Token changes are paired differences against the same agent
+alone, all with 95% CIs above zero (see the hard-split summaries above). Tool calls come from the
+published records; other calls were counted from the session transcripts, which stay local.
+The indexes are built before the session without a language model (semble embeds with a
+local model; graphify runs `extract --code-only` with no backend), so these counts hold no
+index-building tokens. The agents run the tool on top of their own search: their other calls
+drop by about one per session at most (and rise for Gemini with graphify), and each tool
+result stays in the conversation and is re-read on every later turn. Most of the extra tokens
+are cached reads, but Haiku's list-price cost still rose 22 to 33%.
+
 ## Try it on your project
 
 Which tool works best on *your* code? One command mines tasks from your repository's git
