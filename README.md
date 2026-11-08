@@ -3,10 +3,14 @@
 **Do code-search tools help coding agents find the code a fix needs?** This benchmark tests
 semble, graphify and code-review-graph against plain grep and BM25 on 150 real bug-fix tasks
 where people marked exactly which code each fix needed. Each tool is tested as a single search,
-and semble and graphify also as tools handed to a coding agent. No affiliation with any tool;
-default settings; pinned versions.
+and semble and graphify also as tools handed to two coding agents. No affiliation with any
+tool; default settings; pinned versions.
 
-<img src="docs/figures/at-a-glance.svg" width="100%" alt="Results at a glance: semble puts 62% of the needed files in its top 10 (grep 33%); BM25 shows 22% of the needed lines within 8,000 tokens (semble 11%); on 50 hard tasks an agent alone found 46% of the needed files, 50% with semble and 44% with graphify, at 22% to 33% more cost per session">
+**Short answer:** as a single search, yes: semble finds almost twice as many of the needed
+files as grep. Inside a coding agent, barely: with semble or graphify, two different agents
+found at most 4 points more of the needed files than with their own grep and file reading.
+
+<img src="docs/figures/at-a-glance.svg" width="100%" alt="Results at a glance: semble puts 62% of the needed files in its top 10 (grep 33%); BM25 shows 22% of the needed lines within 8,000 tokens (semble 11%); on 50 hard tasks, adding semble or graphify changed the files an agent found by at most 4 points: Claude Code with Haiku found 46% alone, 50% with semble and 44% with graphify; Antigravity with Gemini 3.8 Flash 53%, 52% and 54%">
 
 ## What we found
 
@@ -16,16 +20,14 @@ default settings; pinned versions.
    needed lines; semble's 11%, grep's 8%.
 3. **Large projects are hard for every tool.** On 50 tasks from 13 large projects, semble still
    leads but finds only 29% of the files.
-4. **An agent gains little from the tools.** A coding agent (Claude Code, Haiku model) using
-   only its own search and file reading found 46% of the needed files on the 50 hard tasks,
-   more than any tool's single search. With semble it found 50% (+4 points, weak evidence);
-   with graphify 44% (no gain). Each tool made a session 22 to 33% more expensive.
-5. **A second agent shows the same.** Gemini 3.8 Flash in Google's Antigravity CLI found more
-   on its own (53%) and gained nothing from either tool (52% with semble, 54% with graphify).
+4. **Agents gain little from the tools.** On those 50 hard tasks, Claude Code with Haiku found
+   46% of the needed files on its own, 50% with semble (+4 points, weak evidence) and 44% with
+   graphify, and each tool made a session 22 to 33% more expensive. Gemini 3.8 Flash in
+   Google's Antigravity CLI found 53% on its own and about the same with either tool (52%,
+   54%). Both agents alone beat every tool's single search.
 
-**In short:** a better search tool matters when one search is all you get, as in a RAG
-pipeline. An agent that can grep and read files gets most of the way on its own, with both
-agents tested.
+**What it means:** a better search tool matters when one search is all you get, as in a RAG
+pipeline. An agent that can grep and read files gets most of the way on its own.
 
 ## Results
 
@@ -58,35 +60,30 @@ code-review-graph 5% ([full table](results/hard/summary.md)).
 
 ### With a coding agent (50 hard tasks)
 
-| Agent | Files found (top 10) | Found every needed file | Cost per session | Time per session |
-|---|---|---|---|---|
-| alone | 46% | 3 of 50 | $0.0041 | 17 s |
-| + semble | 50% | 6 of 50 | $0.0054 (+33%) | 24 s |
-| + graphify | 44% | 3 of 50 | $0.0050 (+22%) | 21 s |
-
-The agent ran its tool in all 50 sessions. Each index was built before the session (semble
-7 s, graphify 36 s on average) and is not in the time column. In an earlier run on 40 easier
-tasks, the agent alone found 83% and neither tool changed that significantly, at 11% and 39%
-more cost. Confidence intervals and paired tests: [hard run](results/trackb-hard-haiku/summary.md),
-[easier run](results/trackb-haiku/summary.md).
-
-### Two agents (50 hard tasks)
-
 | Setup | Files found, Haiku | Files found, Gemini Flash | Lines found, Haiku | Lines found, Gemini Flash |
 |---|---|---|---|---|
 | alone | 46% | 53% | 29% | 34% |
 | + semble | 50% | 52% | 29% | 33% |
 | + graphify | 44% | 54% | 30% | 36% |
 
-Gemini 3.8 Flash ran in the Antigravity CLI with the same prompt, tools, sandbox and tasks as
-Haiku in Claude Code. On its own it found 7 points more of the needed files (95% CI +1.6 to
-+12.5) and 5 points more of the needed lines; neither tool changed its result (semble -0.6
-points, graphify +0.9, both within noise), although it ran semble in 41 of 50 sessions and
-graphify in all 50. Lines found here is the share of the needed lines inside the locations the
-agent lists. Cost and time are not compared, since the two agents count tokens differently.
-The 40 easier tasks were not run with Gemini: the subscription's weekly quota ran out.
-Details: [comparison](results/trackb-agents-hard/summary.md),
-[Gemini run](results/trackb-hard-gemini/summary.md).
+Both agents got the same prompt, tools, sandbox and tasks: Haiku in Claude Code, Gemini 3.8
+Flash in the Antigravity CLI. Lines found is the share of the needed lines inside the
+locations the agent lists. Only Haiku's +4 points with semble comes close to a real effect
+(95% CI +0.3 to +7.4); Gemini's changes stay within a point, although it ran semble in 41 of 50
+sessions and graphify in all 50 (Haiku ran each in all 50). Gemini alone found 7 points more of
+the needed files than Haiku alone (95% CI +1.6 to +12.5).
+
+**Cost (Haiku):** $0.0041 per session alone, $0.0054 with semble (+33%) and $0.0050 with
+graphify (+22%); 17, 24 and 21 s per session, with each index built beforehand (semble 7 s,
+graphify 36 s on average). Cost and time are not compared across agents, since they count
+tokens differently.
+
+**Easier tasks:** on 40 easier tasks, Haiku alone found 83% and neither tool changed that
+significantly. Gemini has not run them yet: the subscription's weekly quota ran out.
+
+Confidence intervals and paired tests: [Haiku](results/trackb-hard-haiku/summary.md),
+[Gemini](results/trackb-hard-gemini/summary.md), [both agents](results/trackb-agents-hard/summary.md),
+[Haiku on the easier tasks](results/trackb-haiku/summary.md).
 
 ## How it works
 
