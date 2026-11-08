@@ -16,6 +16,11 @@ runs:  # name: model and number of sample tasks (a prefix of the seeded sample)
   # Local run (csbench trackb-local): headless sessions in a sandbox on one machine, indexes
   # built before each session and timed separately, so the setup line is dropped.
   trackb-hard-haiku: {model: claude-haiku-5-5, sample: data/sample_hard.txt, limit: 50, prebuild: true}
+  # Gemini runs (python -m csbench.trackb_gemini): the Antigravity CLI in the same sandbox.
+  trackb-hard-gemini: {model: gemini-3.8-flash-medium, sample: data/sample_hard.txt, limit: 50, prebuild: true}
+  # Not run yet (quota): Gemini on the easy tasks of the trackb-haiku run (its 40 shared tasks
+  # lie in the first 41); to compare on files and lines found only
+  trackb-easy-gemini: {model: gemini-3.8-flash-medium, limit: 41, prebuild: true}
 max_locations: 20
 prompt: |
   You are in a checkout of {repo} at the commit where the issue below was reported.

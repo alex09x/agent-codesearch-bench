@@ -8,9 +8,10 @@ What a session sees mirrors the cloud image: the repository at ``/home/user/<rep
 ``/home/user``, both tools on PATH in ``~/.local/bin`` (installed from the pinned lock
 files). No path or variable names the benchmark, the task source or the arm.
 
-Isolation: bubblewrap with the system read-only and /home, /tmp, /var/tmp and /run/user
-replaced by empty ones, so the user's own Claude Code setup (settings, CLAUDE.md, skills,
-plugins, MCP servers, hooks, memory), the gold data and other arms' files are not there. The
+Isolation: bubblewrap with the system read-only and /home, /tmp, /run (DNS kept), /var,
+/opt, /media, /mnt, /srv and /root replaced by empty ones, so the user's own Claude Code
+setup (settings, CLAUDE.md, skills, plugins, MCP servers, hooks, memory), the gold data, other
+arms' files, the Docker and system D-Bus sockets and the system logs are not there. The
 session signs in with the account's current OAuth access token in ``CLAUDE_CODE_OAUTH_TOKEN``:
 it never sees the credentials file and cannot refresh or rotate the login. Network stays
 open (the session needs the API); web tools are off.
@@ -29,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -70,22 +72,42 @@ def access_token(min_left_s: int = 1200) -> str:
     return oauth["accessToken"]
 
 
+# Replaced by empty folders in every session. /run holds sockets the user's groups can use
+# (Docker, containerd, the system D-Bus) and /var the system logs (the user is in adm).
+HIDDEN = ("/tmp", "/home", "/run", "/var", "/opt", "/media", "/mnt", "/srv", "/root")
+RUN_KEEP = "/run/systemd/resolve"  # DNS: /etc/resolv.conf points here
+
+
 def sandbox(cwd: Path, mounts: list[tuple[str, Path, Path]]) -> list[str]:
-    """bwrap argv: read-only system, empty /home /tmp /var/tmp /run/user, then ``mounts``.
+    """bwrap argv: read-only system with the ``HIDDEN`` folders empty, then ``mounts``.
 
     ``mounts`` are (``bind`` or ``ro-bind``, host path, sandbox path), applied in order.
+    Start it with ``run_sandboxed``, which keeps these options out of the session's view.
     """
-    hidden = ["/tmp", "/run/user", "/home", "/var/tmp"]
+    hidden = list(HIDDEN)
     for extra in (Path.home(), WORK):
         if not any(extra.is_relative_to(h) for h in hidden):
             hidden.append(str(extra))
     argv = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
     for path in hidden:
         argv += ["--tmpfs", path]
+    argv += ["--ro-bind", RUN_KEEP, RUN_KEEP]
     for kind, src, dst in mounts:
         argv += [f"--{kind}", str(src), str(dst)]
     return argv + ["--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
                    "--chdir", str(cwd)]  # fmt: skip
+
+
+def run_sandboxed(argv: list[str], **kw) -> subprocess.CompletedProcess:
+    """``subprocess.run`` for ``sandbox(...) + command``, with bwrap's options read from a
+    file descriptor: inside, /proc/1/cmdline then shows no host path, task or arm."""
+    split = argv.index("--chdir") + 2
+    with tempfile.TemporaryFile() as f:
+        f.write(b"".join(a.encode() + b"\0" for a in argv[1:split]))
+        f.seek(0)
+        fd = f.fileno()
+        return subprocess.run([argv[0], "--args", str(fd), *argv[split:]], pass_fds=(fd,),
+                              **kw)  # fmt: skip
 
 
 def sandbox_env(**extra: str) -> dict[str, str]:
@@ -121,7 +143,7 @@ def setup_tools(root: Path) -> None:
                          str(venv)],
                         ["pip", "sync", "-q", "--python", str(venv / "bin" / "python"),
                          f"/tmp/locks/{tool}.txt"]):  # fmt: skip
-                subprocess.run(sandbox(USER, mounts) + ["/tmp/uv/uv", *cmd], env=env, check=True)
+                run_sandboxed(sandbox(USER, mounts) + ["/tmp/uv/uv", *cmd], env=env, check=True)
         link = local / "bin" / tool
         if not link.is_symlink():
             link.symlink_to(Path("..") / "share" / "uv" / "tools" / tool / "bin" / tool)
@@ -137,7 +159,7 @@ def setup_tools(root: Path) -> None:
         env = sandbox_env()
         env.pop("HF_HUB_OFFLINE")
         cmd = ["semble", "search", "add", str(USER / "warm")]
-        subprocess.run(sandbox(USER, m) + cmd, env=env, check=True, capture_output=True)
+        run_sandboxed(sandbox(USER, m) + cmd, env=env, check=True, capture_output=True)
         shutil.rmtree(warm)
         shutil.rmtree(home / ".cache" / "semble", ignore_errors=True)
 
@@ -160,6 +182,7 @@ def checkout(task: Task, tdir: Path, arms: list[str]) -> dict[str, Path]:
         subprocess.run(["git", "-C", str(src), "-c", "advice.detachedHead=false", "checkout",
                         "-q", "--detach", "FETCH_HEAD"], check=True)  # fmt: skip
         (src / ".git" / "FETCH_HEAD").unlink(missing_ok=True)
+        shutil.rmtree(src / ".git" / "logs", ignore_errors=True)  # reflog names the host user
     out = {}
     for arm in arms:
         dest = tdir / arm / "repo"
@@ -193,7 +216,7 @@ def prebuild(task: Task, tdir: Path, arm: str) -> dict:
         cmd = ["graphify", "extract", ".", "--code-only"]
         env["GRAPHIFY_BACKEND"] = "none"
     t0 = time.monotonic()
-    r = subprocess.run(sandbox(repo_in, arm_mounts(task, tdir, arm)) + cmd, env=env,
+    r = run_sandboxed(sandbox(repo_in, arm_mounts(task, tdir, arm)) + cmd, env=env,
                        capture_output=True, text=True, timeout=BUILD_TIMEOUT_S)  # fmt: skip
     info = {"prebuild_s": round(time.monotonic() - t0, 2), "prebuild_ok": r.returncode == 0}
     if r.returncode:
@@ -273,7 +296,7 @@ def run_session(cfg: dict, root: Path, task: Task, arm: str, tdir: Path) -> dict
            "--mcp-config", '{"mcpServers":{}}', "--disallowedTools", DISALLOWED]  # fmt: skip
     t0 = time.monotonic()
     try:
-        r = subprocess.run(sandbox(USER / task.repo.split("/")[-1], mounts) + cmd, env=env,
+        r = run_sandboxed(sandbox(USER / task.repo.split("/")[-1], mounts) + cmd, env=env,
                            text=True, capture_output=True, stdin=subprocess.DEVNULL,
                            timeout=SESSION_TIMEOUT_S)  # fmt: skip
         out, err = r.stdout, r.stderr

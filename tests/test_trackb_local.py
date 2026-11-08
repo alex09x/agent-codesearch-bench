@@ -1,8 +1,13 @@
 import json
+import os
+import shutil
+import subprocess
 from pathlib import Path
 
+import pytest
+
 from csbench import trackb_local
-from csbench.trackb_local import parse_stream, sandbox
+from csbench.trackb_local import USER, parse_stream, run_sandboxed, sandbox, sandbox_env
 
 
 def _stream(*events):
@@ -52,7 +57,9 @@ def test_sandbox_hides_home_and_tmp_and_mounts_in_order(tmp_path, monkeypatch):
     mounts = [("bind", tmp_path / "home", Path("/home/user")), ("bind", tmp_path / "r", repo)]
     argv = sandbox(repo, mounts)
     tmpfs = [argv[i + 1] for i, a in enumerate(argv) if a == "--tmpfs"]
-    assert {"/home", "/tmp", "/var/tmp", "/run/user"} <= set(tmpfs)
+    assert {"/home", "/tmp", "/run", "/var", "/opt", "/media", "/mnt", "/srv"} <= set(tmpfs)
+    keep = argv.index(trackb_local.RUN_KEEP)  # DNS only, after /run is emptied
+    assert argv[keep - 1] == "--ro-bind" and keep > argv.index("/run")
     assert str(tmp_path / "work") in tmpfs or (tmp_path / "work").is_relative_to("/tmp")
     binds = [(argv[i + 1], argv[i + 2]) for i, a in enumerate(argv) if a == "--bind"]
     assert binds == [(str(tmp_path / "home"), "/home/user"), (str(tmp_path / "r"), str(repo))]
@@ -72,3 +79,39 @@ def test_session_paths_and_env_name_neither_benchmark_nor_arm(tmp_path, monkeypa
         for leak in ("SWE", "Verified", arm, "csbench", "bench"):
             assert not any(leak in p for p in inside) and leak not in env
         assert "/home/user/proj" in inside
+
+
+def test_run_sandboxed_passes_bwrap_options_out_of_sight(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kw):
+        fd = kw["pass_fds"][0]
+        os.lseek(fd, 0, os.SEEK_SET)
+        seen["argv"], seen["opts"] = argv, os.read(fd, 1 << 20).split(b"\0")[:-1]
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(trackb_local.subprocess, "run", fake_run)
+    argv = sandbox(Path("/home/user/proj"), [("bind", tmp_path / "SWE-x" / "semble", USER)])
+    run_sandboxed(argv + ["echo", "hi"], env={})
+    assert seen["argv"][:2] == ["bwrap", "--args"] and seen["argv"][3:] == ["echo", "hi"]
+    assert [o.decode() for o in seen["opts"]] == argv[1:]
+    assert not any("SWE" in a or "semble" in a for a in seen["argv"])
+
+
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap not installed")
+def test_sandbox_hides_sockets_logs_and_its_own_options(tmp_path):
+    mark = tmp_path / "task-marker"
+    mark.mkdir()
+    argv = sandbox(Path("/"), [("ro-bind", mark, Path("/srv/x"))])
+
+    def inside(script):
+        r = run_sandboxed(argv + ["bash", "-c", script], env=sandbox_env(),
+                          capture_output=True, text=True)  # fmt: skip
+        assert r.returncode == 0, r.stderr
+        return r.stdout
+
+    found = inside("for d in /run /var /opt /media /mnt; do ls -A $d; done;"
+                   " cat /etc/resolv.conf | grep -c nameserver")  # fmt: skip
+    assert found.split() == ["systemd", "1"]  # /run keeps only DNS; nothing else is there
+    pid1 = inside("tr '\\0' ' ' < /proc/1/cmdline")
+    assert pid1.startswith("bwrap --args ") and "task-marker" not in pid1

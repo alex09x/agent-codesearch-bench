@@ -115,3 +115,29 @@ def test_summary_rebuilds_from_committed_records_with_paired_cost(tmp_path, monk
     assert "| baseline | 1/1 | 1 |" in text and "| semble | cost_usd | +0.0100 |" in text
     assert "| semble | file_recall@10 |" in text
     assert gzip.decompress((out / "records.jsonl.gz").read_bytes()) == data
+
+
+def test_compare_puts_agents_side_by_side_on_shared_tasks(tmp_path):
+    import gzip
+    import json
+
+    from csbench.trackb import compare
+
+    def write(run, model, recall):
+        rows = []
+        for i in range(6):
+            for arm in ("baseline", "semble"):
+                rows.append({"task_id": f"t{i}", "arm": arm, "model": model, "ok": i < 5,
+                             "file_recall@10": recall, "span_recall": 0.5, "span_precision": 0.5,
+                             "total_tokens": 100.0, "num_turns": 5.0, "duration_s": 10.0})
+        (tmp_path / run).mkdir()
+        data = "".join(json.dumps(r) + "\n" for r in rows).encode()
+        (tmp_path / run / "records.jsonl.gz").write_bytes(gzip.compress(data))
+
+    write("a", "haiku", 0.5)
+    write("b", "flash", 1.0)
+    text = compare(tmp_path, ["a", "b"], tmp_path / "out")
+    assert "5 tasks with a finished session" in text  # t5 failed in every run
+    assert "| b | `flash` | semble | 5/5 |" in text and "| a | `haiku` | baseline | 0/5 |" in text
+    assert "| b | semble | file_recall@10 | +0.500 |" in text
+    assert (tmp_path / "out" / "summary.md").read_text() == text

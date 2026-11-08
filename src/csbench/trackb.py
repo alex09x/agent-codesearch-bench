@@ -36,7 +36,7 @@ QUALITY = ["file_recall@1", "file_recall@5", "file_recall@10", "mrr", "span_reca
            "span_precision"]  # fmt: skip
 EXTRA_FIELDS = ("graph_built", "resumed_after_limit", "result_events", "harness", "prebuild_s",
                 "prebuild_ok", "wall_s", "network_commands", "subagent_calls",
-                "claude_code_version")  # fmt: skip
+                "claude_code_version", "agent_version")  # fmt: skip
 COST = ["total_tokens", "output_tokens", "num_turns", "duration_s", "cost_usd"]
 CLAUDE_MD_HEADING = "Contents of CLAUDE.md (project instructions, checked into the codebase):"
 _JSON_BLOCK = re.compile(r"```(?:json)?\s*(\{.*?\})\s*```", re.DOTALL)
@@ -255,5 +255,74 @@ def summarize(cfg: dict, root: Path, parquet: Path, out_dir: Path) -> str:
     out_dir.mkdir(parents=True, exist_ok=True)
     data = "".join(json.dumps(r, sort_keys=True) + "\n" for r in records).encode()
     (out_dir / "records.jsonl.gz").write_bytes(gzip.compress(data, compresslevel=9, mtime=0))
+    (out_dir / "summary.md").write_text(text)
+    return text
+
+
+# Quality only: agents count tokens differently and run on different APIs, so their cost and
+# time are not compared (each run's own summary has them).
+COMPARE = ["file_recall@10", "span_recall", "span_precision"]
+
+
+def compare(results: Path, runs: list[str], out_dir: Path) -> str:
+    """Agents side by side: each run's scored records (``trackb-report``) on shared tasks."""
+    data: dict[str, dict[str, dict[str, dict]]] = {}
+    models: dict[str, str] = {}
+    for run in runs:
+        raw = gzip.decompress((results / run / "records.jsonl.gz").read_bytes()).decode()
+        for line in raw.splitlines():
+            rec = json.loads(line)
+            data.setdefault(run, {}).setdefault(rec["arm"], {})[rec["task_id"]] = rec
+            models.setdefault(run, rec.get("model") or "?")
+    arms = [a for a in data[runs[0]] if all(a in data[r] for r in runs)]
+    sets = [{t for t, rec in data[r][a].items() if rec.get("ok")} for r in runs for a in arms]
+    common = sorted(set.intersection(*sets)) if sets else []
+    lines = [
+        f"# Track B agents: {', '.join(runs)}",
+        "",
+        f"{len(common)} tasks with a finished session in every arm of every run. Means with 95% "
+        "bootstrap CIs (B = 1000, seed 42). Cost and time are not compared across agents; each "
+        "run's own summary has them.",
+        "",
+        "| Run | Model | Arm | All files found | " + " | ".join(COMPARE) + " |",
+        "|" + "---|" * (4 + len(COMPARE)),
+    ]
+    for run in runs:
+        for arm in arms:
+            rows = [data[run][arm][t] for t in common]
+            cells = []
+            for key in COMPARE:
+                vals = [r[key] for r in rows if r.get(key) is not None]
+                if not vals:
+                    cells.append("n/a")
+                    continue
+                mean, lo, hi = bootstrap_ci(np.array(vals, float))
+                fmt = "{:.3f}" if key in QUALITY or key.startswith("file_") else "{:,.0f}"
+                cells.append(f"{fmt.format(mean)} [{fmt.format(lo)}, {fmt.format(hi)}]")
+            full = sum(r["file_recall@10"] == 1 for r in rows)
+            lines.append(f"| {run} | `{models[run]}` | {arm} | {full}/{len(rows)} | "
+                         + " | ".join(cells) + " |")  # fmt: skip
+    if len(runs) > 1 and common:
+        lines += [
+            "",
+            f"Paired bootstrap against `{runs[0]}`, same arm and tasks:",
+            "",
+            "| Run | Arm | Metric | Diff | 95% CI | p |",
+            "|---|---|---|---|---|---|",
+        ]
+        for run in runs[1:]:
+            for arm in arms:
+                for key in COMPARE:
+                    a = [data[run][arm][t].get(key) for t in common]
+                    b = [data[runs[0]][arm][t].get(key) for t in common]
+                    if None in a or None in b:
+                        continue
+                    p = paired_bootstrap(np.array(a, float), np.array(b, float))
+                    lines.append(
+                        f"| {run} | {arm} | {key} | {p['diff']:+.3f} | "
+                        f"[{p['ci_low']:+.3f}, {p['ci_high']:+.3f}] | {p['p_value']:.3f} |"
+                    )
+    text = "\n".join(lines) + "\n"
+    out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "summary.md").write_text(text)
     return text

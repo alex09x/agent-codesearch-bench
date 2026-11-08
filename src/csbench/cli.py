@@ -4,7 +4,8 @@ Your own project: ``csbench try PATH`` mines tasks from the repository's git his
 ranks the tools on them (see ``tryrepo.py``).
 
 Track B: ``csbench trackb-requests --arm ARM`` prints one session request per line (JSON);
-``csbench trackb-report`` scores the saved sessions.
+``csbench trackb-report`` scores the saved sessions; ``csbench trackb-compare --runs A B``
+puts scored runs (agents) side by side on their shared tasks.
 
 Exit codes: 0 done; 3 a run stopped at its time budget with pairs left (run it again);
 4 a tool upgrade needs a maintainer to review a changed default.
@@ -35,6 +36,7 @@ def main(argv: list[str] | None = None) -> int:
             "trackb-requests",
             "trackb-report",
             "trackb-local",
+            "trackb-compare",
         ],
     )
     ap.add_argument("path", nargs="?", help="repository to benchmark (try)")
@@ -54,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--arm", help="Track B arm for trackb-requests")
     ap.add_argument("--trackb-run", default="trackb-pilot", help="named run in the config")
     ap.add_argument("--parallel", type=int, default=2, help="tasks at once (trackb-local)")
+    ap.add_argument("--runs", nargs="+", help="scored Track B runs to compare (trackb-compare)")
     args = ap.parse_args(argv)
     budget = args.time_budget_min * 60 if args.time_budget_min else None
     if args.command == "try":
@@ -81,6 +84,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "trackb-requests":
             for task in trackb.tasks(tcfg, root, parquet):
                 print(json.dumps(trackb.session_request(tcfg, root, task, args.arm)))
+        elif args.command == "trackb-compare":
+            out = cfg.path("results") / (args.out or "trackb-agents")
+            print(trackb.compare(cfg.path("results"), args.runs, out))
         elif args.command == "trackb-local":
             from csbench import trackb_local
 
