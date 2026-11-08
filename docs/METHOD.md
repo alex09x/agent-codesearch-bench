@@ -91,6 +91,24 @@ variable names the benchmark, the task source or the arm. Indexes are built befo
 session and timed separately, so that run drops the setup line. Web tools are disabled, and
 shell commands that reach the network are counted.
 
+A second agent ran the hard split: Google's Antigravity CLI (`agy` 1.5.3, model
+`gemini-3.8-flash-medium`) through `agy -p` in the same sandbox, with the same prompt, arms,
+tool installs and prebuilt indexes ([`src/csbench/trackb_gemini.py`](../src/csbench/trackb_gemini.py)).
+agy is signed in once inside the sandbox (`--login`), into a separate folder; each session's
+empty home gets a copy of only that sign-in file, and the sandbox has no D-Bus session bus, so a
+session sees none of the host's agy settings, history or keyring. agy's web, browser and MCP
+tools are denied in its settings; web use, network commands and subagent calls are counted
+(none in any session).
+
+After both hard runs the sandbox was tightened, for both agents: /run (except DNS), /var,
+/opt, /media, /mnt, /srv and /root are now empty, which removes the Docker and system D-Bus
+sockets and the system logs that the host user's groups could reach; bwrap reads its options
+from a file descriptor, so a session cannot read the host paths in them from
+`/proc/1/cmdline`; and the checkout's reflog, which named the host user, is deleted. The
+transcripts of both hard runs show no session using those sockets or logs. In one task (all
+three Gemini arms), the agent read `/proc/1/cmdline`, which showed the task's source dataset
+and the arm; no Haiku session read it.
+
 **Baselines.**
 - *grep*: identifiers extracted from the issue text (file paths, dotted names, CamelCase and
   camelCase, snake_case, quoted strings of 3 to 80 characters; at most 64 terms; URLs, web
@@ -219,6 +237,29 @@ command or had a call blocked. Token counts are 82 to 84% cached reads. A first 
 this run (39 sessions) was discarded because the checkout paths named the task source and the
 arm.
 
+**Second agent: Gemini 3.8 Flash, hard split (50 tasks).** Full tables:
+[results/trackb-hard-gemini/summary.md](../results/trackb-hard-gemini/summary.md) (this run,
+with paired tests against the agent alone) and
+[results/trackb-agents-hard/summary.md](../results/trackb-agents-hard/summary.md) (both agents
+on the same tasks, with paired tests per arm).
+
+| Arm | Used the tool | File recall@10 | Span recall | Found every needed file |
+|---|---|---|---|---|
+| Agent alone | not recorded | 0.530 | 0.338 | 4/50 |
+| Agent + semble | 41/50 | 0.523 (-0.6 points, p = 0.75) | 0.331 | 5/50 |
+| Agent + graphify | 50/50 | 0.538 (+0.9 points, p = 0.68) | 0.355 (p = 0.25) | 6/50 |
+
+Against Haiku on the same tasks and arm, Gemini alone found 7.1 points more of the needed files
+(95% CI +1.6 to +12.5, p = 0.014) and 4.8 points more of the needed lines (+0.5 to +9.3), with
+8.2 points lower span precision (it lists more code). All 150 sessions finished; none used the
+web, ran a network command or started a subagent; 2 had a call blocked. Cost and time are not
+compared with Haiku: agy reports about 1.9 million tokens per session, mostly cached reads,
+counted differently from Claude Code, and the two run on different APIs. The run used a Google
+AI Pro subscription, whose 5-hour quota covered about 22 tasks (66 sessions); its last session
+ran on a second account after the first one's quota ran out. The 40 easier tasks
+(`trackb-easy-gemini` in [`configs/trackb.yaml`](../configs/trackb.yaml)) were not run: the
+second account's weekly quota ran out after a few sessions.
+
 **Easy subset (preliminary, 40 tasks).** Full table with confidence intervals and paired tests:
 [results/trackb-haiku/summary.md](../results/trackb-haiku/summary.md).
 
@@ -294,6 +335,13 @@ price; finished sessions are skipped), and `uv run csbench trackb-report --track
 trackb-hard-haiku` scores them. `trackb-report` rebuilds a run's summary from its committed
 records when the session files are not on the machine.
 
+The Gemini run needs the Antigravity CLI (`agy`) installed and a subscription with Antigravity
+quota: `uv run python -m csbench.trackb_gemini --login` signs it in once inside the sandbox,
+`uv run python -m csbench.trackb_gemini --wait-on-limit` runs the sessions (it waits for each
+5-hour quota reset and stops at a weekly cap), then `uv run csbench trackb-report --trackb-run
+trackb-hard-gemini` scores them and `uv run csbench trackb-compare --runs trackb-hard-haiku
+trackb-hard-gemini --out trackb-agents-hard` puts both agents side by side.
+
 ## Tools
 
 | Tool | Status |
@@ -326,9 +374,12 @@ records when the session files are not on the machine.
 - The grep baseline returns every hit line (with context) of its top 10 files, so its token
   count is far higher than an agent that lists matching files first and then reads a few. The
   token-budget recall columns compare tools at equal token cost.
-- Track B uses one agent and model (Claude Code, Haiku), one session per task and arm (agent
-  runs are not deterministic), localization only (no patch or tests), and 40 easy or 50 hard
-  tasks. Differences of a few points cannot be told apart from noise: semble's +3.9 points on
+- Track B uses two agents with small, fast models (Claude Code with Haiku; the Antigravity CLI
+  with Gemini 3.8 Flash, on the hard split only), one session per task and arm (agent runs are
+  not deterministic), localization only (no patch or tests), and 40 easy or 50 hard tasks.
+- In the Gemini hard run, the agent in one task (all three arms) read the sandbox's own command
+  line, which named the task's source dataset and the arm, not the fix; the sandbox now hides
+  it. Differences of a few points cannot be told apart from noise: semble's +3.9 points on
   the hard split (p = 0.036) is one of 12 accuracy comparisons without correction.
 - Track B's 40 tasks may overstate what an agent does alone: most bug reports name a needed
   file, and 25 of the 40 come from SWE-bench Verified, whose fixes are public and may be in the

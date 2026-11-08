@@ -20,10 +20,12 @@ default settings; pinned versions.
    only its own search and file reading found 46% of the needed files on the 50 hard tasks,
    more than any tool's single search. With semble it found 50% (+4 points, weak evidence);
    with graphify 44% (no gain). Each tool made a session 22 to 33% more expensive.
+5. **A second agent shows the same.** Gemini 3.8 Flash in Google's Antigravity CLI found more
+   on its own (53%) and gained nothing from either tool (52% with semble, 54% with graphify).
 
 **In short:** a better search tool matters when one search is all you get, as in a RAG
-pipeline. An agent that can grep and read files gets most of the way on its own, at least with
-this model.
+pipeline. An agent that can grep and read files gets most of the way on its own, with both
+agents tested.
 
 ## Results
 
@@ -68,6 +70,24 @@ tasks, the agent alone found 83% and neither tool changed that significantly, at
 more cost. Confidence intervals and paired tests: [hard run](results/trackb-hard-haiku/summary.md),
 [easier run](results/trackb-haiku/summary.md).
 
+### Two agents (50 hard tasks)
+
+| Setup | Files found, Haiku | Files found, Gemini Flash | Lines found, Haiku | Lines found, Gemini Flash |
+|---|---|---|---|---|
+| alone | 46% | 53% | 29% | 34% |
+| + semble | 50% | 52% | 29% | 33% |
+| + graphify | 44% | 54% | 30% | 36% |
+
+Gemini 3.8 Flash ran in the Antigravity CLI with the same prompt, tools, sandbox and tasks as
+Haiku in Claude Code. On its own it found 7 points more of the needed files (95% CI +1.6 to
++12.5) and 5 points more of the needed lines; neither tool changed its result (semble -0.6
+points, graphify +0.9, both within noise), although it ran semble in 41 of 50 sessions and
+graphify in all 50. Lines found here is the share of the needed lines inside the locations the
+agent lists. Cost and time are not compared, since the two agents count tokens differently.
+The 40 easier tasks were not run with Gemini: the subscription's weekly quota ran out.
+Details: [comparison](results/trackb-agents-hard/summary.md),
+[Gemini run](results/trackb-hard-gemini/summary.md).
+
 ## How it works
 
 <img src="docs/figures/how-it-works.svg" width="100%" alt="How the benchmark works: a real bug report goes to a search tool (Track A) or a coding agent (Track B); what they return is compared with the code people marked as needed; the scores are files found, lines found, tokens used and time">
@@ -75,8 +95,9 @@ more cost. Confidence intervals and paired tests: [hard run](results/trackb-hard
 - **Tasks:** from [ContextBench](https://github.com/EuniAI/ContextBench), where annotators
   marked the code each real fix needed: 100 Python tasks from 10 projects, plus 50 hard tasks.
 - **Single search (Track A):** each tool gets the bug report as its query and returns its top 10 results.
-- **With an agent (Track B):** Claude Code reads the bug report in the repository and lists the code to
-  change, with no tool, with semble or with graphify. Same prompt for all three; each tool comes
+- **With an agent (Track B):** Claude Code (and, on the hard tasks, Gemini Flash in the
+  Antigravity CLI) reads the bug report in the repository and lists the code to change, with no
+  tool, with semble or with graphify. Same prompt for all three; each tool comes
   with its own documented instructions; every session runs in a sandbox.
 - **Scores:** *files found* is the share of the needed files in the top 10 results; *lines
   found* the share of the needed lines in the first 8,000 tokens; cost is tokens, dollars and
@@ -86,7 +107,8 @@ Exact rules, versions, settings and more charts: [docs/METHOD.md](docs/METHOD.md
 
 ## Limits
 
-- One agent and model (Claude Code with Haiku); other agents may use the tools better.
+- Two agents, both with small, fast models (Claude Code with Haiku, Antigravity CLI with
+  Gemini 3.8 Flash; Gemini on the hard tasks only); larger models may use the tools better.
 - It measures finding the code, not whether the agent then fixes the bug.
 - The needed code is what annotators marked for one fix; other useful code can exist.
 - Agent runs vary, so differences of a few points are noise.
@@ -104,6 +126,8 @@ make all CONFIG=configs/hard.yaml   # single search, 50 hard tasks -> results/ha
 Needs [uv](https://docs.astral.sh/uv/), git and ripgrep. The agent runs also need Claude Code
 signed in and bubblewrap: `uv run csbench trackb-local --trackb-run trackb-hard-haiku`, then
 `uv run csbench trackb-report --trackb-run trackb-hard-haiku` (about $0.75 at list price).
+For Gemini, sign the Antigravity CLI in once with `uv run python -m csbench.trackb_gemini
+--login`, then run `uv run python -m csbench.trackb_gemini --wait-on-limit`.
 
 **On your own project:** this turns your recent commits into tasks and runs every tool on them.
 Commit messages often name the changed code, so compare the tools with each other, not with
