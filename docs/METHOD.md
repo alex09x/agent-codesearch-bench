@@ -56,7 +56,9 @@ xarray and openlibrary 8 each.
 [`configs/hard.yaml`](../configs/hard.yaml), rule `select_hard` in
 [`src/csbench/sample.py`](../src/csbench/sample.py)): 50 tasks in any language, not in the v1
 sample, whose gold context spans at least 3 files, from repositories with at least 2,500
-tracked files at the base commit, at most 5 per repository (seed 0). That selects 13 large
+tracked files at the base commit of their first candidate task (by instance id), at most 5 per
+repository (seed 0). At the 50 tasks' own commits the repositories hold 1,433 to 42,974 tracked
+files (median 4,792; 7 tasks below 2,500). That selects 13 large
 projects in Python, JavaScript, TypeScript and Java: django, ansible, transformers, langchain,
 matplotlib, svelte, prettier, material-ui (two repository names), NodeBB, element-web, vscode
 and logstash. Run it with `make all CONFIG=configs/hard.yaml`.
@@ -203,7 +205,8 @@ Query latency excludes index build time.
 
 ### Hard split: large projects (50 tasks, 4 languages)
 
-Tasks from 13 projects with at least 2,500 files, where the fix needs code in 3 or more files.
+Tasks from 13 projects with 1,400 to 43,000 files (median 4,800), where the fix needs code in 3
+or more files.
 File recall@10: semble 0.285, graphify 0.211, BM25 0.178, grep-distinct 0.153, grep 0.116,
 code-review-graph 0.051. Full table with confidence intervals:
 [results/hard/summary.md](../results/hard/summary.md).
@@ -289,20 +292,67 @@ subset was not run.
 |---|---|---|---|
 | Haiku alone | 0 | 3.8 | |
 | Haiku + semble | 1.7 | 2.9 | +23% |
-| Haiku + graphify | 1.2 | 3.4 | +16% |
+| Haiku + graphify | 1.1 | 3.5 | +16% |
 | Gemini alone | 0 | 44.7 | |
-| Gemini + semble | 3.7 | 43.5 | +22% |
-| Gemini + graphify | 4.3 | 46.9 | +35% |
+| Gemini + semble | 3.5 | 43.7 | +22% |
+| Gemini + graphify | 2.9 | 48.3 | +35% |
 
 Hard split, 50 tasks per row. Token changes are paired differences against the same agent
-alone, all with 95% CIs above zero (see the hard-split summaries above). Tool calls come from the
-published records; other calls were counted from the session transcripts, which stay local.
+alone, all with 95% CIs above zero (see the hard-split summaries above). Calls are counted from
+the session transcripts, which stay local, with `csbench trackb-analysis`
+([results/trackb-analysis/summary.md](../results/trackb-analysis/summary.md)). A tool call is a
+command that runs the tool; the records' `tool_calls` also count commands that only name it
+(such as `ls graphify-out`), which is why the run summaries show slightly more.
 The indexes are built before the session without a language model (semble embeds with a
 local model; graphify runs `extract --code-only` with no backend), so these counts hold no
 index-building tokens. The agents run the tool on top of their own search: their other calls
 drop by about one per session at most (and rise for Gemini with graphify), and each tool
 result stays in the conversation and is re-read on every later turn. Most of the extra tokens
 are cached reads, but Haiku's list-price cost still rose 22 to 33%.
+
+#### What the tools showed, and what the agents did with it
+
+| Agent + tool | Needed files the tool showed | Of those, listed by the agent | Of those, also listed alone | Shown but not listed (opened / never opened) |
+|---|---|---|---|---|
+| Haiku + semble | 132 of 311 (42%) | 113 (86%) | 100 (76%) | 19 (0 / 19) |
+| Haiku + graphify | 83 of 311 (27%) | 66 (80%) | 63 (76%) | 17 (1 / 16) |
+| Gemini + semble | 108 of 311 (35%) | 81 (75%) | 84 (78%) | 27 (9 / 18) |
+| Gemini + graphify | 130 of 311 (42%) | 92 (71%) | 95 (73%) | 38 (21 / 17) |
+
+Per needed file over the 50 hard tasks (311 files), from the same transcripts. *Showed*: the
+tool's output named the file (semble's paths resolved against the folder it searched;
+graphify's `src=`, `Source:` and `path:L12` forms). *Listed*: among the first 10 files of the
+agent's answer, the files-found measure. *Alone*: the same agent without the tool, on the same
+task. *Opened*: a later call of the agent named the file, a lower bound (a `cd` followed by a
+relative path is missed). The counts are pooled over files, so they differ from the per-task
+means above.
+
+The tools add little for two reasons. Retrieval: they never showed 58 to 73% of the needed
+files. Overlap: about three quarters of the needed files they did show, the same agent listed
+without the tool. Ignored results matter less: the agents listed 71 to 86% of what the tools
+showed, and the shown but unlisted files are 5 to 12% of the needed files, mostly never opened
+(Gemini with graphify opened about half of them).
+Had the agent listed every one of them, files found (pooled) would have risen by at most 5 to 12
+points over the tool arm, a ceiling that assumes no other listed file is displaced. This
+answers whether the flat agent results measure a weak tool or an ignored one: mostly the
+former, plus overlap with the agent's own search.
+
+#### Gain against repository size
+
+Each task's gain in files found (with the tool minus the same agent alone) against the tracked
+files at the task's base commit, as Spearman's rho with a permutation p-value:
+
+| Run | Tasks | Tracked files (median, range) | semble: rho (p) | graphify: rho (p) |
+|---|---|---|---|---|
+| Haiku, hard split | 50 | 4,792 (1,433 to 42,974) | -0.04 (0.80) | +0.05 (0.72) |
+| Gemini, hard split | 50 | 4,792 (1,433 to 42,974) | +0.22 (0.13) | +0.39 (0.01) |
+| Haiku, 40 easier tasks | 40 to 47 | about 1,700 (250 to 6,649) | -0.21 (0.16) | -0.10 (0.55) |
+
+Only Gemini with graphify gains more on larger repositories; with one of six tests at p = 0.01
+this is weak evidence. The largest repository here has 43,000 files, far smaller than the
+multi-million-line codebases where users report a benefit, so this test cannot rule that out.
+Per-project gains and every task's size:
+[results/trackb-analysis/](../results/trackb-analysis/summary.md).
 
 ## Try it on your project
 
@@ -362,6 +412,9 @@ quota: `uv run python -m csbench.trackb_gemini --login` signs it in once inside 
 5-hour quota reset and stops at a weekly cap), then `uv run csbench trackb-report --trackb-run
 trackb-hard-gemini` scores them and `uv run csbench trackb-compare --runs trackb-hard-haiku
 trackb-hard-gemini --out trackb-agents-hard` puts both agents side by side.
+`uv run csbench trackb-analysis` then reads both runs' local transcripts and writes the call
+counts, tool uptake and repo-size results to `results/trackb-analysis/` (it fetches each task's
+file list once, without file contents, to count tracked files).
 
 ## Tools
 
@@ -419,6 +472,9 @@ trackb-hard-gemini --out trackb-agents-hard` puts both agents side by side.
 - The local sandbox keeps the network open (the session needs the API). Web tools are off and
   shell commands that reach the network are counted (none ran), but a download from inside a
   script would not be counted, and the fixes for these tasks are public.
+- The graphify arm used graphify's written agent instructions only. Its Claude Code install
+  also adds a hook that points the agent to the graph before each grep or file read (and an
+  opt-in strict mode that blocks the first one), which may raise how much the agent relies on it.
 - code-review-graph and Serena are not Track B arms: their documented agent integration is an
   MCP server, which a cloud session cannot have configured before it starts without also
   exposing it to the baseline arm.

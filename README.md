@@ -27,13 +27,17 @@ file reading, and used 16 to 35% more tokens.
    same with either tool (52%, 54%). Both agents alone beat every tool's single search.
 5. **The tools add tokens instead of saving them.** Both agents used 16 to 35% more tokens
    with either tool. The indexes were built before each session without a language model, so
-   this is the cost of using the tool, not of building it: the agents ran the tool one to four
-   times per session and still did most of their own grep and file reading, so its results
-   came on top.
+   this is the cost of using the tool, not of building it: the agents ran it a few times per
+   session and still did most of their own grep and file reading, so its results came on top.
+6. **The tools mostly show what the agent finds anyway.** Inside the agent, the tools showed
+   27 to 42% of the needed files. The agents listed most of those (71 to 86%), but the same
+   agent found about three quarters of them without the tool. Results the agent ignored were
+   few, 5 to 12% of the needed files, so the main limit is the tools' retrieval, not their
+   uptake.
 
 **What it means:** a better search tool matters when one search is all you get, as in a RAG
-pipeline. An agent that can grep and read files gets most of the way on its own, and a tool it
-does not rely on only adds cost.
+pipeline. An agent that can grep and read files already finds most of what the tool would show
+it, so the tool mostly adds cost.
 
 ## Results
 
@@ -60,7 +64,7 @@ does not apply to them (n/a).
   <img alt="Two bar charts side by side, one bar per tool. Left: share of needed files in the top 10 results, semble highest at 0.62. Right: share of needed lines within 8,000 tokens, BM25 highest at 0.22, semble 0.11" src="results/v1/plots/files_vs_lines_light.png" width="720">
 </picture>
 
-On the 50 hard tasks (13 projects with at least 2,500 files, 4 languages, fixes touching 3 or
+On the 50 hard tasks (13 projects with 1,400 to 43,000 files, 4 languages, fixes touching 3 or
 more files), files found drop for every tool: semble 29%, graphify 21%, BM25 18%, grep 12%,
 code-review-graph 5% ([full table](results/hard/summary.md)).
 
@@ -91,9 +95,15 @@ not compared across agents, since they count tokens differently.
 **Easier tasks:** on 40 easier tasks, Haiku alone found 83% and neither tool changed that
 significantly. Gemini has not run them yet: the subscription's weekly quota ran out.
 
+**Repo size:** the tools' gain did not grow with repository size, except for Gemini with
+graphify (Spearman rho +0.39, p = 0.01, one of six tests, so weak evidence). The largest
+repository here has 43,000 files, so much larger codebases are untested
+([what the tools showed and repo size](docs/METHOD.md#what-the-tools-showed-and-what-the-agents-did-with-it)).
+
 Confidence intervals and paired tests: [Haiku](results/trackb-hard-haiku/summary.md),
 [Gemini](results/trackb-hard-gemini/summary.md), [both agents](results/trackb-agents-hard/summary.md),
-[Haiku on the easier tasks](results/trackb-haiku/summary.md).
+[Haiku on the easier tasks](results/trackb-haiku/summary.md), [tool uptake and repo
+size](results/trackb-analysis/summary.md).
 
 ## How it works
 

@@ -5,7 +5,8 @@ ranks the tools on them (see ``tryrepo.py``).
 
 Track B: ``csbench trackb-requests --arm ARM`` prints one session request per line (JSON);
 ``csbench trackb-report`` scores the saved sessions; ``csbench trackb-compare --runs A B``
-puts scored runs (agents) side by side on their shared tasks.
+puts scored runs (agents) side by side on their shared tasks; ``csbench trackb-analysis``
+reads the local transcripts of the hard runs for tool uptake and gain against repository size.
 
 Exit codes: 0 done; 3 a run stopped at its time budget with pairs left (run it again);
 4 a tool upgrade needs a maintainer to review a changed default.
@@ -37,6 +38,7 @@ def main(argv: list[str] | None = None) -> int:
             "trackb-report",
             "trackb-local",
             "trackb-compare",
+            "trackb-analysis",
         ],
     )
     ap.add_argument("path", nargs="?", help="repository to benchmark (try)")
@@ -87,6 +89,13 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "trackb-compare":
             out = cfg.path("results") / (args.out or "trackb-agents")
             print(trackb.compare(cfg.path("results"), args.runs, out))
+        elif args.command == "trackb-analysis":
+            from csbench import trackb_analysis
+
+            out = cfg.path("results") / (args.out or "trackb-analysis")
+            uptake_runs = args.runs or ["trackb-hard-haiku", "trackb-hard-gemini"]
+            print(trackb_analysis.write(root, parquet, args.trackb_config, cfg.path("results"),
+                                        uptake_runs, [*uptake_runs, "trackb-haiku"], out))
         elif args.command == "trackb-local":
             from csbench import trackb_local
 
