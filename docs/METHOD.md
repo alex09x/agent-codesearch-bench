@@ -141,8 +141,13 @@ access at query time and without any LLM call.
 - *code-review-graph*: `code-review-graph build`, then `code-review-graph search "<issue>"
   --limit 10`; without an embedding provider configured (the default) search is keyword
   full-text search. Returns code entities with a file and a line range.
+- *prod-code*: `prod-code search --files --limit 10 -- "<issue>"` on one local worker, a second
+  process reached over a private Unix socket (no TCP, loopback included). Text, path and
+  syntax-tree ranking, no embeddings. The index is built in memory before the query. The client
+  and the worker are system binaries, like ripgrep. Returns files, each with one line and a short
+  excerpt.
 
-graphify and code-review-graph return locations rather than code. They are scored on what they
+graphify, code-review-graph and prod-code return locations rather than code. They are scored on what they
 return: file metrics from the order of their results, span metrics where they give line ranges
 (code-review-graph), and tokens returned as the size of their own output, which is what the
 agent receives. Token-budget recall is not applicable to them.
@@ -424,6 +429,7 @@ file list once, without file contents, to count tracked files).
 | [semble](https://github.com/MinishLab/semble) | in v1 and Track B |
 | [graphify](https://github.com/Graphify-Labs/graphify) | in v1 (deterministic AST code mode only) and Track B |
 | [code-review-graph](https://github.com/tirth8205/code-review-graph) | in v1, keyword search (no embeddings, no LLM) |
+| [prod-code](https://github.com/alex09x/prod-code) | in v1, file search on a local worker (no embeddings, no LLM) |
 | [Serena](https://github.com/oraios/serena) | not yet: agent-driven symbolic navigation, not free-text search, so it only fits Track B |
 | [claude-context](https://github.com/zilliztech/claude-context) | v2: needs a Milvus instance and an embedding API key |
 
@@ -443,8 +449,8 @@ file list once, without file contents, to count tracked files).
 - semble returns about 3,300 tokens for its top 10 chunks, so its line recall at 8,000 tokens
   equals its span recall; ranking more chunks would cost more tokens and could recall more.
 - Query latency is measured inside one process per (tool, task): an in-process API call for
-  BM25 and semble, a CLI process (including its start-up) for grep, graphify and
-  code-review-graph. Peak RSS includes the benchmark's worker process (about 20 MiB).
+  BM25 and semble, a CLI process (including its start-up) for grep, graphify,
+  code-review-graph and prod-code (which also stops its worker in that time). Peak RSS includes the benchmark's worker process (about 20 MiB).
 - The grep baseline returns every hit line (with context) of its top 10 files, so its token
   count is far higher than an agent that lists matching files first and then reads a few. The
   token-budget recall columns compare tools at equal token cost.

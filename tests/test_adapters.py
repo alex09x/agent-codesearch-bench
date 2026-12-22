@@ -6,6 +6,7 @@ import pytest
 
 from csbench.adapters.bm25 import BM25Adapter, chunk, tokenize
 from csbench.adapters.grep import GrepAdapter, extract_terms
+from csbench.adapters.prod_code import parse_files
 
 
 def test_extract_terms_rule():
@@ -155,3 +156,21 @@ def test_code_review_graph_parse_results(tmp_path):
     )
     hits = parse_results(out, tmp_path)
     assert [(h.file, h.start, h.end) for h in hits] == [("pkg/m.py", 3, 9), ("rel.py", 4, 4)]
+
+
+def test_prod_code_files_are_read_in_order():
+    text = (
+        "2 matching file(s) in 8 ms (74 text files, 294 declarations)\n"
+        "Text and path only for 1 file(s) without a syntax tree.\n"
+        " 1. src/a.py:29  declaration #5, full text or path #6\n"
+        "    1. x.py:3  not a result\n"
+        " 2. docs/with space.md:1  full text or path #1\n"
+        "    # Title\n"
+    )
+    assert [(h.file, h.start) for h in parse_files(text)] == [
+        ("src/a.py", 29),
+        ("docs/with space.md", 1),
+    ]
+    assert parse_files("No matching files.\n") == []
+    with pytest.raises(RuntimeError):
+        parse_files("3 matching file(s) in 1 ms\n 1. a.py:1  path #1\n")

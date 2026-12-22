@@ -22,6 +22,10 @@ def get_adapter(name: str) -> type[Adapter]:
         from csbench.adapters.code_review_graph import CodeReviewGraphAdapter
 
         return CodeReviewGraphAdapter
+    if name == "prod-code":
+        from csbench.adapters.prod_code import ProdCodeAdapter
+
+        return ProdCodeAdapter
     raise KeyError(f"unknown adapter: {name}")
 
 

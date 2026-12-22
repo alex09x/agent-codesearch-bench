@@ -39,6 +39,11 @@ tools:
     env: configs/envs/code-review-graph.txt
     status: active
     note: "CLI: build, then search --limit K (keyword FTS5; no embeddings, no LLM)."
+  prod-code:
+    adapter: prod-code
+    pin: "prod-code 0.7.1"   # system binaries (client and worker); recorded per task
+    status: active
+    note: "CLI: search --files --limit K on a local worker over a Unix socket (no embeddings, no LLM)."
   serena:
     adapter: none
     pin: "TBD"
